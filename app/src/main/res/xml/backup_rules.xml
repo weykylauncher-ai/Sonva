@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?><!--
+   SONVA Android Auto Backup rules (API <= 30).
+   Policy: Raw Aura behavioral database and Echo adaptive behavioral counters remain
+   strictly local and are excluded from automatic system backup while leaving normal
+   preferences and any explicit user-controlled SONVA Backup v2 unaffected.
+-->
+<full-backup-content>
+    <exclude domain="database" path="sonva_aura.db" />
+    <exclude domain="database" path="sonva_aura.db-wal" />
+    <exclude domain="database" path="sonva_aura.db-shm" />
+    <exclude domain="database" path="sonva_aura.db-journal" />
+    <exclude domain="sharedpref" path="sonva_echo_adaptive_v1.xml" />
+</full-backup-content>
+

@@ -11,7 +11,11 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -19,14 +23,19 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -45,6 +54,7 @@ import com.example.data.model.QueueSource
 import com.example.data.model.SonvaThemeMode
 import com.example.data.model.VideoItem
 import com.example.data.preferences.StartupDestination
+import com.example.playback.ExternalAudioErrorReason
 import com.example.playback.QueueReorderResolver
 import com.example.playback.VideoPlaybackEngine
 import com.example.playback.events.SonvaDomainEvent
@@ -166,6 +176,9 @@ fun SonvaApp(
   val lyricsState by playerVm.lyricsState.collectAsStateWithLifecycle()
   val visualizerStyle by playerVm.visualizerStyle.collectAsStateWithLifecycle()
   val canvasSettings by playerVm.canvasSettings.collectAsStateWithLifecycle()
+  val externalOpenPlayerSeq by playerVm.externalOpenPlayerRequestSeq.collectAsStateWithLifecycle()
+  var handledExternalPlayerSeq by rememberSaveable { mutableLongStateOf(0L) }
+  val snackbarHostState = remember { SnackbarHostState() }
 
   val auraLearningEnabled by auraVm.learningEnabled.collectAsStateWithLifecycle()
   val auraStats by auraVm.statsSnapshot.collectAsStateWithLifecycle()
@@ -495,7 +508,59 @@ fun SonvaApp(
     accentColorArgb = activeAccent,
     language = activeLanguage,
   ) {
-    val dialogStrings = stringsFor(activeLanguage)
+  val dialogStrings = stringsFor(activeLanguage)
+    val latestStrings by rememberUpdatedState(dialogStrings)
+    val isSplashDest = currentDest?.hasRoute<SplashRoute>() == true
+    val isWelcomeDest = currentDest?.hasRoute<WelcomeRoute>() == true
+
+    LaunchedEffect(
+      externalOpenPlayerSeq,
+      currentDest,
+      supportsMiniPlayerMorph,
+      isMusicPlayerRoute,
+      isSplashDest,
+      isWelcomeDest,
+    ) {
+      if (externalOpenPlayerSeq > handledExternalPlayerSeq &&
+        currentDest != null &&
+        !isSplashDest &&
+        !isWelcomeDest
+      ) {
+        handledExternalPlayerSeq = externalOpenPlayerSeq
+        if (supportsMiniPlayerMorph) {
+          morphState.expand()
+        } else if (!isMusicPlayerRoute) {
+          navigateSingleTop(MusicPlayerRoute, false)
+        }
+      }
+    }
+
+    LaunchedEffect(playerVm, snackbarHostState) {
+      launch {
+        playerVm.externalAudioErrors.collect { reason ->
+          val message = when (reason) {
+            ExternalAudioErrorReason.UNSUPPORTED_FORMAT -> latestStrings.externalAudioUnsupportedMsg
+            ExternalAudioErrorReason.PERMISSION_DENIED -> latestStrings.externalAudioPermissionDeniedMsg
+            ExternalAudioErrorReason.INVALID_URI,
+            ExternalAudioErrorReason.FILE_UNREADABLE -> latestStrings.externalAudioUnreadableMsg
+          }
+          snackbarHostState.currentSnackbarData?.dismiss()
+          snackbarHostState.showSnackbar(message)
+        }
+      }
+      launch {
+        playerVm.playbackErrors.collect { err ->
+          val message = if (err.isPermissionError) {
+            latestStrings.externalAudioPermissionDeniedMsg
+          } else {
+            latestStrings.externalAudioPlaybackFailedMsg
+          }
+          snackbarHostState.currentSnackbarData?.dismiss()
+          snackbarHostState.showSnackbar(message)
+        }
+      }
+    }
+
     if (showPermSettingsDialog) {
       AlertDialog(
         onDismissRequest = { showPermSettingsDialog = false },
@@ -1251,6 +1316,15 @@ fun SonvaApp(
           onCancelSleepTimer = playerVm::cancelSleepTimer,
         )
       }
+
+      SnackbarHost(
+        hostState = snackbarHostState,
+        modifier = Modifier
+          .align(Alignment.BottomCenter)
+          .navigationBarsPadding()
+          .padding(horizontal = 16.dp, vertical = 12.dp)
+          .testTag("sonva_external_error_snackbar"),
+      )
     }
     }
   }

@@ -136,10 +136,12 @@ import com.example.data.model.AudioTrack
 import com.example.data.model.PlaybackSnapshot
 import com.example.data.model.SonvaThemeMode
 import com.example.data.model.VerseTrackPreferences
+import com.example.ui.components.AlbumArtBackdropReflection
 import com.example.ui.components.AlbumArtImage
 import com.example.ui.components.GlassAppBar
 import com.example.ui.components.GlassCard
 import com.example.ui.components.SonvaConcavePlayPauseButton
+import com.example.ui.components.SonvaRadiantSeekThumb
 import com.example.ui.components.formatDurationMs
 import com.example.ui.i18n.LocalSonvaStrings
 import com.example.ui.theme.LocalSonvaGlass
@@ -174,19 +176,19 @@ private data class LyricsPalette(
 
 private fun resolveLyricsPalette(glass: SonvaGlassTokens): LyricsPalette = when (glass.themeMode) {
   SonvaThemeMode.LIGHT -> LyricsPalette(
-    artAlpha = 0.14f,
+    artAlpha = 0.42f,
     washBrush = Brush.verticalGradient(
       colors = listOf(
-        Color(0xFFF6F8FC).copy(alpha = 0.72f),
-        Color(0xFFEDF2FA).copy(alpha = 0.80f),
-        Color(0xFFE7EEF8).copy(alpha = 0.88f),
+        Color(0xFFF6F8FC).copy(alpha = 0.54f),
+        Color(0xFFEDF2FA).copy(alpha = 0.46f),
+        Color(0xFFE7EEF8).copy(alpha = 0.62f),
       )
     ),
-    outerCardFill = Color(0xFFFFFFFF).copy(alpha = 0.86f),
-    bodyCardFill = Color(0xFFFFFFFF).copy(alpha = 0.94f),
-    bottomBarFill = Color(0xFFFFFFFF).copy(alpha = 0.92f),
-    detailCardFill = Color(0xFFF3F6FB),
-    cardBorder = Color(0xFF0F172A).copy(alpha = 0.10f),
+    outerCardFill = Color(0xFFFFFFFF).copy(alpha = 0.56f),
+    bodyCardFill = Color(0xFFFFFFFF).copy(alpha = 0.66f),
+    bottomBarFill = Color(0xFFFFFFFF).copy(alpha = 0.72f),
+    detailCardFill = Color(0xFFF3F6FB).copy(alpha = 0.72f),
+    cardBorder = Color(0xFF0F172A).copy(alpha = 0.12f),
     pillFill = Color(0xFF0F172A).copy(alpha = 0.06f),
     pillBorder = Color(0xFF0F172A).copy(alpha = 0.14f),
     primaryText = Color(0xFF0F172A),
@@ -199,19 +201,19 @@ private fun resolveLyricsPalette(glass: SonvaGlassTokens): LyricsPalette = when 
   )
 
   SonvaThemeMode.DARK -> LyricsPalette(
-    artAlpha = 0.22f,
+    artAlpha = 0.54f,
     washBrush = Brush.verticalGradient(
       colors = listOf(
-        Color.Black.copy(alpha = 0.78f),
-        Color.Black.copy(alpha = 0.86f),
-        Color.Black.copy(alpha = 0.94f),
+        Color.Black.copy(alpha = 0.44f),
+        Color.Black.copy(alpha = 0.54f),
+        Color.Black.copy(alpha = 0.70f),
       )
     ),
-    outerCardFill = Color(0xFF0B0B0D).copy(alpha = 0.86f),
-    bodyCardFill = Color(0xFF111115).copy(alpha = 0.92f),
-    bottomBarFill = Color(0xFF0E0E12).copy(alpha = 0.94f),
-    detailCardFill = Color(0xFF17171B),
-    cardBorder = Color.White.copy(alpha = 0.12f),
+    outerCardFill = Color(0xFF0B0B0D).copy(alpha = 0.52f),
+    bodyCardFill = Color(0xFF111115).copy(alpha = 0.60f),
+    bottomBarFill = Color(0xFF0E0E12).copy(alpha = 0.68f),
+    detailCardFill = Color(0xFF17171B).copy(alpha = 0.68f),
+    cardBorder = Color.White.copy(alpha = 0.14f),
     pillFill = Color.White.copy(alpha = 0.08f),
     pillBorder = Color.White.copy(alpha = 0.16f),
     primaryText = Color(0xFFF6F8FC),
@@ -224,19 +226,19 @@ private fun resolveLyricsPalette(glass: SonvaGlassTokens): LyricsPalette = when 
   )
 
   SonvaThemeMode.COLORFUL -> LyricsPalette(
-    artAlpha = 0.26f,
+    artAlpha = 0.62f,
     washBrush = Brush.verticalGradient(
       colors = listOf(
-        Color(0xFF090D16).copy(alpha = 0.28f),
-        Color(0xFF0B111E).copy(alpha = 0.36f),
-        Color(0xFF070A12).copy(alpha = 0.54f),
+        Color(0xFF090D16).copy(alpha = 0.18f),
+        Color(0xFF0B111E).copy(alpha = 0.26f),
+        Color(0xFF070A12).copy(alpha = 0.42f),
       )
     ),
-    outerCardFill = Color(0xFF0F1624).copy(alpha = 0.52f),
-    bodyCardFill = Color(0xFF121A2B).copy(alpha = 0.62f),
-    bottomBarFill = Color(0xFF0E1422).copy(alpha = 0.72f),
+    outerCardFill = Color(0xFF0F1624).copy(alpha = 0.36f),
+    bodyCardFill = Color(0xFF121A2B).copy(alpha = 0.46f),
+    bottomBarFill = Color(0xFF0E1422).copy(alpha = 0.56f),
     detailCardFill = Color.White.copy(alpha = 0.10f),
-    cardBorder = Color.White.copy(alpha = 0.20f),
+    cardBorder = Color.White.copy(alpha = 0.22f),
     pillFill = Color.White.copy(alpha = 0.12f),
     pillBorder = Color.White.copy(alpha = 0.22f),
     primaryText = Color.White,
@@ -410,29 +412,11 @@ fun LyricsScreen(
       .fillMaxSize()
       .testTag("lyrics_screen_root_${glass.themeMode.wireName}"),
   ) {
-    val artModel: Any? = remember(track?.albumArtUri) {
-      val clean = track?.albumArtUri?.trim().orEmpty()
-      when {
-        clean.isEmpty() -> null
-        clean.startsWith("/") -> File(clean)
-        else -> Uri.parse(clean)
-      }
-    }
-    if (artModel != null) {
-      SubcomposeAsyncImage(
-        model = artModel,
-        contentDescription = null,
-        contentScale = ContentScale.Crop,
-        modifier = Modifier
-          .fillMaxSize()
-          .alpha(palette.artAlpha)
-          .blur(34.dp),
-      )
-    }
-    Box(
-      modifier = Modifier
-        .fillMaxSize()
-        .background(palette.washBrush)
+    AlbumArtBackdropReflection(
+      artUri = track?.albumArtUri,
+      themeMode = glass.themeMode,
+      accent = accent,
+      modifier = Modifier.fillMaxSize(),
     )
 
     Column(
@@ -1714,35 +1698,11 @@ private fun LyricsSlimSeekBar(
       inactiveTrackColor = inactiveTrackColor,
     ),
     thumb = {
-      Box(
-        modifier = Modifier
-          .width(18.dp)
-          .height(48.dp),
-        contentAlignment = Alignment.Center,
-      ) {
-        Box(
-          modifier = Modifier
-            .size(18.dp)
-            .testTag("lyrics_seek_thumb"),
-          contentAlignment = Alignment.Center,
-        ) {
-          if (isInteracting) {
-            Box(
-              modifier = Modifier
-                .size(18.dp)
-                .clip(CircleShape)
-                .background(accent.copy(alpha = 0.28f)),
-            )
-          }
-          Box(
-            modifier = Modifier
-              .size(if (isInteracting) 12.dp else 10.dp)
-              .clip(CircleShape)
-              .background(lerp(accent, Color.White, 0.18f))
-              .border(0.75.dp, Color.White.copy(alpha = 0.45f), CircleShape),
-          )
-        }
-      }
+      SonvaRadiantSeekThumb(
+        accent = accent,
+        isInteracting = isInteracting,
+        testTag = "lyrics_seek_thumb",
+      )
     },
     track = { sliderState ->
       val rangeSpan = sliderState.valueRange.endInclusive - sliderState.valueRange.start

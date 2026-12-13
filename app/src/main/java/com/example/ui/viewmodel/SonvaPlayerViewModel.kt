@@ -1,6 +1,7 @@
 package com.example.ui.viewmodel
 
 import android.app.Application
+import android.content.Intent
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.lyrics.LyricsParser
@@ -19,23 +20,32 @@ import com.example.data.model.VerseTrackPreferences
 import com.example.data.model.VisualizerFrame
 import com.example.data.model.VisualizerStyle
 import com.example.data.preferences.UserPreferencesRepository
+import com.example.playback.ExternalAudioErrorReason
+import com.example.playback.ExternalAudioResolution
+import com.example.playback.ExternalAudioResolver
 import com.example.playback.MediaEngineHolder
+import com.example.playback.PlaybackErrorEvent
 import com.example.playback.QueueReorderResolver
 import com.example.playback.VideoPlaybackEngine
 import com.example.playback.VideoPlaybackSnapshot
 import com.example.playback.events.SonvaDomainEvent
 import com.example.playback.events.SonvaEventBus
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicLong
 
 data class LyricsUiState(
   val trackId: String? = null,
@@ -93,6 +103,15 @@ class SonvaPlayerViewModel(application: Application) : AndroidViewModel(applicat
   private var lastLoadedLyricsTrackKey: String? = null
   private var lyricsLoadJob: Job? = null
   private var lastCanvasEmitMs: Long = 0L
+
+  private val externalOpenSeq = AtomicLong(0L)
+  private var externalOpenJob: Job? = null
+  private val _externalOpenPlayerRequestSeq = MutableStateFlow(0L)
+  val externalOpenPlayerRequestSeq: StateFlow<Long> = _externalOpenPlayerRequestSeq.asStateFlow()
+
+  private val _externalAudioErrors = MutableSharedFlow<ExternalAudioErrorReason>(extraBufferCapacity = 4)
+  val externalAudioErrors: SharedFlow<ExternalAudioErrorReason> = _externalAudioErrors.asSharedFlow()
+  val playbackErrors: SharedFlow<PlaybackErrorEvent> = MediaEngineHolder.playbackErrors
 
   init {
     viewModelScope.launch {
@@ -170,6 +189,42 @@ class SonvaPlayerViewModel(application: Application) : AndroidViewModel(applicat
   fun playNext(track: AudioTrack) {
     MediaEngineHolder.ensureServiceStarted(ctx)
     MediaEngineHolder.playNext(track)
+  }
+
+  fun openExternalAudioIntent(intent: Intent, libraryTracks: List<AudioTrack>) {
+    if (!ExternalAudioResolver.isExternalAudioIntent(intent)) return
+    val intentCopy = Intent(intent)
+    val reqSeq = externalOpenSeq.incrementAndGet()
+    externalOpenJob?.cancel()
+    MediaEngineHolder.beginExternalOpen()
+    externalOpenJob = viewModelScope.launch {
+      try {
+        when (val result = ExternalAudioResolver.resolve(ctx, intentCopy, libraryTracks)) {
+          is ExternalAudioResolution.Success -> {
+            if (externalOpenSeq.get() != reqSeq) return@launch
+            playQueue(listOf(result.track), 0, QueueSource.UNKNOWN)
+            _externalOpenPlayerRequestSeq.value = reqSeq
+          }
+          is ExternalAudioResolution.Error -> {
+            if (externalOpenSeq.get() != reqSeq) return@launch
+            _externalAudioErrors.tryEmit(result.reason)
+          }
+        }
+      } catch (ce: CancellationException) {
+        throw ce
+      } catch (_: Throwable) {
+        if (externalOpenSeq.get() == reqSeq) {
+          _externalAudioErrors.tryEmit(ExternalAudioErrorReason.FILE_UNREADABLE)
+        }
+      } finally {
+        MediaEngineHolder.endExternalOpen()
+        if (externalOpenSeq.get() == reqSeq &&
+          MediaEngineHolder.currentQueueEntries.isEmpty()
+        ) {
+          MediaEngineHolder.restoreLastSession(ctx)
+        }
+      }
+    }
   }
 
   fun syncLibraryTrackMove(

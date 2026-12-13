@@ -54,17 +54,28 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
 import kotlin.math.roundToInt
+
+data class PlaybackErrorEvent(
+  val track: AudioTrack?,
+  val errorCode: Int,
+  val isPermissionError: Boolean,
+  val message: String? = null,
+)
 
 /**
  * Central audio engine coordinator holding the Media3 ExoPlayer, MediaSession, Equalizer,
@@ -175,10 +186,15 @@ object MediaEngineHolder {
   @Volatile private var lastSoundEmitMs: Long = 0L
   @Volatile private var lastSoundEmitSignature: String? = null
 
+  private val pendingExternalOpenCount = AtomicInteger(0)
+
   private var onNotificationUpdate: (() -> Unit)? = null
 
   private val _playbackState = MutableStateFlow(PlaybackSnapshot())
   val playbackState: StateFlow<PlaybackSnapshot> = _playbackState.asStateFlow()
+
+  private val _playbackErrors = MutableSharedFlow<PlaybackErrorEvent>(extraBufferCapacity = 4)
+  val playbackErrors: SharedFlow<PlaybackErrorEvent> = _playbackErrors.asSharedFlow()
 
   private val playbackTicker = object : Runnable {
     override fun run() {
@@ -205,11 +221,26 @@ object MediaEngineHolder {
     }
   }
 
-  fun prepareForAppLaunch(context: Context) {
+  fun prepareForAppLaunch(context: Context, skipSessionRestore: Boolean = false) {
     val ctx = context.applicationContext
     appContext = ctx
     observeFavoritesIfNeeded(ctx)
-    restoreLastSession(ctx)
+    if (!skipSessionRestore && pendingExternalOpenCount.get() == 0) {
+      restoreLastSession(ctx)
+    }
+  }
+
+  fun beginExternalOpen() {
+    pendingExternalOpenCount.incrementAndGet()
+    sessionGeneration.incrementAndGet()
+    synchronized(sessionRestoreLock) {
+      restoreSessionJob?.cancel()
+      restoreSessionJob = null
+    }
+  }
+
+  fun endExternalOpen() {
+    pendingExternalOpenCount.updateAndGet { count -> if (count > 0) count - 1 else 0 }
   }
 
   internal fun cancelPreferencesObserversForTesting(repo: UserPreferencesRepository? = null) {
@@ -298,6 +329,7 @@ object MediaEngineHolder {
     lastCompletedTrackId = null
     lastSoundEmitMs = 0L
     lastSoundEmitSignature = null
+    pendingExternalOpenCount.set(0)
     appContext?.let { EchoAdaptivePrefs.reset(it) }
     sessionGeneration.incrementAndGet()
     emitPlaybackState()
@@ -792,6 +824,17 @@ object MediaEngineHolder {
             }
           }
         }
+        val currentTrack = if (idx in queueEntries.indices) queueEntries[idx].track else null
+        if (exoPlayer.playWhenReady) {
+          _playbackErrors.tryEmit(
+            PlaybackErrorEvent(
+              track = currentTrack,
+              errorCode = error.errorCode,
+              isPermissionError = hasSecurityExceptionInCauseChain(error),
+              message = error.localizedMessage ?: error.message,
+            )
+          )
+        }
         emitPlaybackState()
         onNotificationUpdate?.invoke()
       }
@@ -799,8 +842,21 @@ object MediaEngineHolder {
     playerListener = listener
     exoPlayer.addListener(listener)
 
-    restoreLastSession(ctx)
+    if (pendingExternalOpenCount.get() == 0) {
+      restoreLastSession(ctx)
+    }
     emitPlaybackState()
+  }
+
+  private fun hasSecurityExceptionInCauseChain(error: Throwable?): Boolean {
+    var cur = error
+    var depth = 0
+    while (cur != null && depth < 16) {
+      if (cur is SecurityException) return true
+      cur = cur.cause
+      depth++
+    }
+    return false
   }
 
   /**
@@ -1556,12 +1612,14 @@ object MediaEngineHolder {
     val ctx = context.applicationContext
     appContext = ctx
     observeFavoritesIfNeeded(ctx)
+    if (pendingExternalOpenCount.get() > 0) return
     if (queueEntries.isNotEmpty() || (player?.mediaItemCount ?: 0) > 0) return
 
     val restoreGen: Long
     val restoreRepeatSeq: Long
     val restoreShuffleSeq: Long
     synchronized(sessionRestoreLock) {
+      if (pendingExternalOpenCount.get() > 0) return
       if (queueEntries.isNotEmpty() || (player?.mediaItemCount ?: 0) > 0) return
       restoreGen = sessionGeneration.get()
       if (restoreSessionJob?.isActive == true && restoreSessionGen == restoreGen) {

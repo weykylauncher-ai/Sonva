@@ -36,6 +36,8 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -90,6 +92,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
@@ -102,6 +106,7 @@ import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Shader
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -1527,4 +1532,265 @@ private fun createGrainImageShader(sizePx: Int, alpha: Int): Shader {
   }
   bitmap.setPixels(pixels, 0, sizePx, 0, 0, sizePx, sizePx)
   return ImageShader(bitmap.asImageBitmap(), TileMode.Repeated, TileMode.Repeated)
+}
+
+@Composable
+fun AlbumArtBackdropReflection(
+  artUri: String?,
+  themeMode: SonvaThemeMode,
+  accent: Color,
+  modifier: Modifier = Modifier,
+  hasFallbackWallpaper: Boolean = true,
+) {
+  val context = LocalContext.current
+  val cleanUri = remember(artUri) { artUri?.trim().orEmpty() }
+  val localFilePath = remember(cleanUri) { extractLocalArtworkFilePath(cleanUri) }
+  var fileSignature by remember(localFilePath) {
+    mutableStateOf(localFilePath?.let { albumArtFileSignatureCache.get(it) })
+  }
+
+  LaunchedEffect(localFilePath) {
+    if (localFilePath == null) return@LaunchedEffect
+    val freshSignature = withContext(Dispatchers.IO) {
+      readLocalArtworkFileSignature(localFilePath)
+    }
+    albumArtFileSignatureCache.put(localFilePath, freshSignature)
+    if (fileSignature != freshSignature) {
+      fileSignature = freshSignature
+    }
+  }
+
+  val modelData: ImageRequest? = remember(cleanUri, localFilePath, fileSignature, context) {
+    if (cleanUri.isEmpty()) {
+      null
+    } else if (localFilePath != null && fileSignature == null) {
+      null
+    } else {
+      val data: Any = if (localFilePath != null) File(localFilePath) else Uri.parse(cleanUri)
+      val cacheKey = if (fileSignature != null) {
+        "backdrop:$cleanUri:$fileSignature"
+      } else {
+        "backdrop:$cleanUri"
+      }
+      ImageRequest.Builder(context)
+        .data(data)
+        .size(512, 512)
+        .precision(Precision.INEXACT)
+        .memoryCacheKey(cacheKey)
+        .apply {
+          if (fileSignature != null) {
+            diskCacheKey("backdrop:$cleanUri:$fileSignature")
+          }
+        }
+        .build()
+    }
+  }
+
+  val primaryArtAlpha = when (themeMode) {
+    SonvaThemeMode.LIGHT -> 0.42f
+    SonvaThemeMode.DARK -> 0.56f
+    SonvaThemeMode.COLORFUL -> 0.64f
+  }
+  val mirrorArtAlpha = when (themeMode) {
+    SonvaThemeMode.LIGHT -> 0.24f
+    SonvaThemeMode.DARK -> 0.34f
+    SonvaThemeMode.COLORFUL -> 0.38f
+  }
+  val washColors = when (themeMode) {
+    SonvaThemeMode.LIGHT -> listOf(
+      Color(0xFFF8FAFF).copy(alpha = 0.56f),
+      accent.copy(alpha = 0.10f),
+      Color(0xFFF1F5FB).copy(alpha = 0.64f),
+    )
+    SonvaThemeMode.DARK -> listOf(
+      Color.Black.copy(alpha = 0.44f),
+      Color(0xFF0A0B10).copy(alpha = 0.54f),
+      Color.Black.copy(alpha = 0.72f),
+    )
+    SonvaThemeMode.COLORFUL -> listOf(
+      accent.copy(alpha = 0.14f),
+      Color(0xFF0B101C).copy(alpha = 0.24f),
+      Color(0xFF070A12).copy(alpha = 0.44f),
+    )
+  }
+
+  Box(modifier = modifier.fillMaxSize()) {
+    if (modelData != null) {
+      SubcomposeAsyncImage(
+        model = modelData,
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        modifier = Modifier
+          .fillMaxSize()
+          .graphicsLayer {
+            scaleX = 1.18f
+            scaleY = 1.18f
+          }
+          .blur(28.dp)
+          .alpha(primaryArtAlpha),
+      )
+
+      // Inverted lower reflection layer creating a subtle mirror-glass glow of the album art
+      Box(
+        modifier = Modifier
+          .align(Alignment.BottomCenter)
+          .fillMaxWidth()
+          .fillMaxHeight(0.60f),
+      ) {
+        SubcomposeAsyncImage(
+          model = modelData,
+          contentDescription = null,
+          contentScale = ContentScale.Crop,
+          modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+              scaleX = 1.16f
+              scaleY = -1.16f
+            }
+            .blur(22.dp)
+            .alpha(mirrorArtAlpha),
+        )
+        Box(
+          modifier = Modifier
+            .fillMaxSize()
+            .background(
+              Brush.verticalGradient(
+                colors = listOf(
+                  Color.Transparent,
+                  accent.copy(alpha = if (themeMode == SonvaThemeMode.LIGHT) 0.08f else 0.14f),
+                  Color.Transparent,
+                )
+              )
+            ),
+        )
+      }
+    } else if (hasFallbackWallpaper && themeMode != SonvaThemeMode.DARK) {
+      Image(
+        painter = painterResource(R.drawable.sonva_background),
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        modifier = Modifier
+          .fillMaxSize()
+          .blur(32.dp)
+          .alpha(if (themeMode == SonvaThemeMode.LIGHT) 0.12f else 0.20f),
+      )
+    }
+
+    Box(
+      modifier = Modifier
+        .fillMaxSize()
+        .background(Brush.verticalGradient(washColors)),
+    )
+  }
+}
+
+@Composable
+fun SonvaRadiantSeekThumb(
+  accent: Color,
+  isInteracting: Boolean,
+  testTag: String,
+  modifier: Modifier = Modifier,
+) {
+  Box(
+    modifier = modifier
+      .width(18.dp)
+      .height(48.dp),
+    contentAlignment = Alignment.Center,
+  ) {
+    Box(
+      modifier = Modifier
+        .size(18.dp)
+        .testTag(testTag),
+      contentAlignment = Alignment.Center,
+    ) {
+      Canvas(modifier = Modifier.fillMaxSize()) {
+        val center = Offset(size.width / 2f, size.height / 2f)
+        val outerGlowRadius = if (isInteracting) 18.dp.toPx() else 14.5.dp.toPx()
+        val innerBloomRadius = if (isInteracting) 10.5.dp.toPx() else 8.5.dp.toPx()
+        val coreRadius = if (isInteracting) 6.6.dp.toPx() else 5.2.dp.toPx()
+
+        // Outer radiant aura
+        drawCircle(
+          brush = Brush.radialGradient(
+            colors = listOf(
+              lerp(accent, Color.White, 0.55f).copy(alpha = if (isInteracting) 0.62f else 0.48f),
+              accent.copy(alpha = if (isInteracting) 0.28f else 0.18f),
+              Color.Transparent,
+            ),
+            center = center,
+            radius = outerGlowRadius,
+          ),
+          radius = outerGlowRadius,
+          center = center,
+        )
+
+        // Bright inner bloom
+        drawCircle(
+          brush = Brush.radialGradient(
+            colors = listOf(
+              Color.White.copy(alpha = 0.90f),
+              lerp(accent, Color.White, 0.35f).copy(alpha = 0.58f),
+              Color.Transparent,
+            ),
+            center = center,
+            radius = innerBloomRadius,
+          ),
+          radius = innerBloomRadius,
+          center = center,
+        )
+
+        // Luminous jewel core
+        drawCircle(
+          brush = Brush.radialGradient(
+            colors = listOf(
+              Color.White,
+              lerp(accent, Color.White, 0.42f),
+              accent,
+            ),
+            center = Offset(
+              center.x - coreRadius * 0.28f,
+              center.y - coreRadius * 0.28f,
+            ),
+            radius = coreRadius * 1.45f,
+          ),
+          radius = coreRadius,
+          center = center,
+        )
+
+        // Crisp luminous rim
+        drawCircle(
+          color = Color.White.copy(alpha = 0.90f),
+          radius = coreRadius,
+          center = center,
+          style = Stroke(width = 0.9.dp.toPx()),
+        )
+
+        // Subtle starlight sparkle at the top-left highlight
+        val sparkleCenter = Offset(
+          center.x - coreRadius * 0.32f,
+          center.y - coreRadius * 0.32f,
+        )
+        val rayLen = if (isInteracting) 4.2.dp.toPx() else 3.2.dp.toPx()
+        drawLine(
+          color = Color.White.copy(alpha = 0.85f),
+          start = Offset(sparkleCenter.x - rayLen, sparkleCenter.y),
+          end = Offset(sparkleCenter.x + rayLen, sparkleCenter.y),
+          strokeWidth = 0.9.dp.toPx(),
+          cap = StrokeCap.Round,
+        )
+        drawLine(
+          color = Color.White.copy(alpha = 0.85f),
+          start = Offset(sparkleCenter.x, sparkleCenter.y - rayLen),
+          end = Offset(sparkleCenter.x, sparkleCenter.y + rayLen),
+          strokeWidth = 0.9.dp.toPx(),
+          cap = StrokeCap.Round,
+        )
+        drawCircle(
+          color = Color.White,
+          radius = 1.4.dp.toPx(),
+          center = sparkleCenter,
+        )
+      }
+    }
+  }
 }

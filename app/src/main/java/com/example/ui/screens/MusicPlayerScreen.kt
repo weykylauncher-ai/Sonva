@@ -121,9 +121,11 @@ import com.example.data.model.PlaybackSnapshot
 import com.example.data.model.PlaylistSummary
 import com.example.data.model.SonvaThemeMode
 import com.example.ui.components.AddToPlaylistDialog
+import com.example.ui.components.AlbumArtBackdropReflection
 import com.example.ui.components.AlbumArtImage
 import com.example.ui.components.SonvaConcavePlayPauseButton
 import com.example.ui.components.SonvaLrcBadge
+import com.example.ui.components.SonvaRadiantSeekThumb
 import com.example.ui.components.formatDurationMs
 import com.example.ui.components.hasLyricsForTrack
 import com.example.ui.components.shareAudioTrack
@@ -136,6 +138,7 @@ import kotlin.math.abs
 
 private data class MusicPlayerPalette(
   val sheetContainer: Color,
+  val queueSheetContainer: Color,
   val cardSurface: Color,
   val cardElevated: Color,
   val border: Color,
@@ -151,6 +154,7 @@ private fun resolveMusicPlayerPalette(glass: SonvaGlassTokens): MusicPlayerPalet
   when (glass.themeMode) {
     SonvaThemeMode.LIGHT -> MusicPlayerPalette(
       sheetContainer = Color(0xFFFDFEFF),
+      queueSheetContainer = Color(0xFFFDFEFF).copy(alpha = 0.80f),
       cardSurface = Color.White.copy(alpha = 0.86f),
       cardElevated = Color.White.copy(alpha = 0.94f),
       border = glass.cardBorder,
@@ -163,6 +167,7 @@ private fun resolveMusicPlayerPalette(glass: SonvaGlassTokens): MusicPlayerPalet
     )
     SonvaThemeMode.DARK -> MusicPlayerPalette(
       sheetContainer = Color(0xFF0B0B0D),
+      queueSheetContainer = Color(0xFF0B0C10).copy(alpha = 0.78f),
       cardSurface = Color(0xFF0E0E12).copy(alpha = 0.88f),
       cardElevated = Color(0xFF16161C).copy(alpha = 0.92f),
       border = Color.White.copy(alpha = 0.13f),
@@ -175,6 +180,7 @@ private fun resolveMusicPlayerPalette(glass: SonvaGlassTokens): MusicPlayerPalet
     )
     SonvaThemeMode.COLORFUL -> MusicPlayerPalette(
       sheetContainer = Color(0xFF141B29),
+      queueSheetContainer = Color(0xFF101725).copy(alpha = 0.74f),
       cardSurface = Color.White.copy(alpha = 0.12f),
       cardElevated = Color(0xFF101725).copy(alpha = 0.62f),
       border = Color.White.copy(alpha = 0.22f),
@@ -453,7 +459,7 @@ fun MusicPlayerScreen(
     }
     ModalBottomSheet(
       onDismissRequest = { showQueueSheet = false },
-      containerColor = palette.sheetContainer,
+      containerColor = palette.queueSheetContainer,
       contentColor = palette.textPrimary,
       shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
     ) {
@@ -495,11 +501,13 @@ fun MusicPlayerScreen(
             val isCur = idx == playbackState.currentIndex
             Surface(
               shape = RoundedCornerShape(16.dp),
-              color = if (isCur) accent.copy(alpha = 0.16f) else palette.pillSurface.copy(alpha = 0.55f),
+              color = if (isCur) accent.copy(alpha = 0.14f) else Color.Transparent,
               border = BorderStroke(
-                width = 1.dp,
-                color = if (isCur) accent else palette.border.copy(alpha = 0.5f),
+                width = if (isCur) 1.dp else 0.75.dp,
+                color = if (isCur) accent else palette.border.copy(alpha = 0.24f),
               ),
+              tonalElevation = 0.dp,
+              shadowElevation = 0.dp,
               onClick = {
                 onJumpToQueueIndex(idx)
                 showQueueSheet = false
@@ -683,73 +691,14 @@ fun MusicPlayerScreen(
         )
       },
   ) {
-    val artModel: Any? = remember(track?.albumArtUri) {
-      val clean = track?.albumArtUri?.trim().orEmpty()
-      when {
-        clean.isEmpty() -> null
-        clean.startsWith("/") -> File(clean)
-        else -> Uri.parse(clean)
-      }
-    }
-
-    // Subtle album-art ambient layer scaled per ThemeMode so LIGHT stays bright,
-    // DARK stays true OLED black, and COLORFUL lets wallpaper + accent glass shine!
-    val artBlurAlpha = when (glass.themeMode) {
-      SonvaThemeMode.LIGHT -> 0.16f
-      SonvaThemeMode.DARK -> 0.24f
-      SonvaThemeMode.COLORFUL -> 0.28f
-    }
-    Box(
+    AlbumArtBackdropReflection(
+      artUri = track?.albumArtUri,
+      themeMode = glass.themeMode,
+      accent = accent,
       modifier = Modifier
         .fillMaxSize()
         .graphicsLayer { alpha = backgroundAlpha },
-    ) {
-      if (artModel != null) {
-        SubcomposeAsyncImage(
-          model = artModel,
-          contentDescription = null,
-          contentScale = ContentScale.Crop,
-          modifier = Modifier
-            .fillMaxSize()
-            .blur(46.dp)
-            .alpha(artBlurAlpha),
-        )
-      } else if (glass.themeMode != SonvaThemeMode.DARK) {
-        Image(
-          painter = painterResource(R.drawable.sonva_background),
-          contentDescription = null,
-          contentScale = ContentScale.Crop,
-          modifier = Modifier
-            .fillMaxSize()
-            .blur(36.dp)
-            .alpha(if (glass.themeMode == SonvaThemeMode.LIGHT) 0.10f else 0.18f),
-        )
-      }
-
-      // Theme-aware atmospheric gradient wash
-      val washColors = when (glass.themeMode) {
-        SonvaThemeMode.LIGHT -> listOf(
-          Color(0xFFF8FAFF).copy(alpha = 0.80f),
-          accent.copy(alpha = 0.06f),
-          Color(0xFFF1F5FB).copy(alpha = 0.90f),
-        )
-        SonvaThemeMode.DARK -> listOf(
-          Color.Black.copy(alpha = 0.72f),
-          Color(0xFF0A0A0D).copy(alpha = 0.84f),
-          Color.Black.copy(alpha = 0.94f),
-        )
-        SonvaThemeMode.COLORFUL -> listOf(
-          accent.copy(alpha = 0.18f),
-          Color(0xFF0B101C).copy(alpha = 0.34f),
-          Color(0xFF070A12).copy(alpha = 0.56f),
-        )
-      }
-      Box(
-        modifier = Modifier
-          .fillMaxSize()
-          .background(Brush.verticalGradient(washColors)),
-      )
-    }
+    )
 
     if (track == null) {
       Column(
@@ -1002,44 +951,35 @@ fun MusicPlayerScreen(
 
               Spacer(Modifier.height(14.dp))
 
-              // Clean 3-icon Bottom Dock Card (Queue | Equalizer | Audio Cutter)
-              Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = palette.cardSurface,
-                border = BorderStroke(1.dp, palette.border),
+              // Clean 3-icon Bottom Dock Row (Queue | Equalizer | Audio Cutter) directly over backdrop
+              Row(
                 modifier = Modifier
                   .fillMaxWidth()
-                  .padding(bottom = 6.dp),
+                  .padding(top = 2.dp, bottom = 6.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
               ) {
-                Row(
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 4.dp),
-                  horizontalArrangement = Arrangement.SpaceEvenly,
-                  verticalAlignment = Alignment.CenterVertically,
-                ) {
-                  DockIcon(
-                    icon = Icons.AutoMirrored.Rounded.QueueMusic,
-                    cd = stringResource(R.string.cd_queue),
-                    tag = "player_queue_button",
-                    tint = palette.textSecondary,
-                    onClick = { showQueueSheet = true },
-                  )
-                  DockIcon(
-                    icon = Icons.Rounded.GraphicEq,
-                    cd = stringResource(R.string.cd_equalizer),
-                    tag = "player_eq_button",
-                    tint = accent,
-                    onClick = onOpenEqualizer,
-                  )
-                  DockIcon(
-                    icon = Icons.Rounded.ContentCut,
-                    cd = stringResource(R.string.cd_cutter),
-                    tag = "player_cutter_button",
-                    tint = palette.textSecondary,
-                    onClick = { onOpenCutter(track.id) },
-                  )
-                }
+                DockIcon(
+                  icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                  cd = stringResource(R.string.cd_queue),
+                  tag = "player_queue_button",
+                  tint = palette.textSecondary,
+                  onClick = { showQueueSheet = true },
+                )
+                DockIcon(
+                  icon = Icons.Rounded.GraphicEq,
+                  cd = stringResource(R.string.cd_equalizer),
+                  tag = "player_eq_button",
+                  tint = accent,
+                  onClick = onOpenEqualizer,
+                )
+                DockIcon(
+                  icon = Icons.Rounded.ContentCut,
+                  cd = stringResource(R.string.cd_cutter),
+                  tag = "player_cutter_button",
+                  tint = palette.textSecondary,
+                  onClick = { onOpenCutter(track.id) },
+                )
               }
             }
           }
@@ -1323,11 +1263,13 @@ fun MusicPlayerScreen(
                   }
                   Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = if (isCur) accent.copy(alpha = 0.16f) else palette.cardSurface,
+                    color = if (isCur) accent.copy(alpha = 0.14f) else Color.Transparent,
                     border = BorderStroke(
-                      1.dp,
-                      if (isCur) accent else palette.border,
+                      if (isCur) 1.dp else 0.75.dp,
+                      if (isCur) accent else palette.border.copy(alpha = 0.28f),
                     ),
+                    tonalElevation = 0.dp,
+                    shadowElevation = 0.dp,
                     onClick = { onJumpToQueueIndex(idx) },
                     modifier = Modifier
                       .fillMaxWidth()
@@ -1765,35 +1707,11 @@ private fun SonvaSlimSeekBar(
         inactiveTrackColor = palette.inactiveTrack,
       ),
       thumb = {
-        Box(
-          modifier = Modifier
-            .width(18.dp)
-            .height(48.dp),
-          contentAlignment = Alignment.Center,
-        ) {
-          Box(
-            modifier = Modifier
-              .size(18.dp)
-              .testTag("player_seek_thumb"),
-            contentAlignment = Alignment.Center,
-          ) {
-            if (isInteracting) {
-              Box(
-                modifier = Modifier
-                  .size(18.dp)
-                  .clip(CircleShape)
-                  .background(accent.copy(alpha = 0.28f)),
-              )
-            }
-            Box(
-              modifier = Modifier
-                .size(if (isInteracting) 12.dp else 10.dp)
-                .clip(CircleShape)
-                .background(lerp(accent, Color.White, 0.18f))
-                .border(0.75.dp, palette.thumbBorder, CircleShape),
-            )
-          }
-        }
+        SonvaRadiantSeekThumb(
+          accent = accent,
+          isInteracting = isInteracting,
+          testTag = "player_seek_thumb",
+        )
       },
       track = { sliderState ->
         val rangeSpan = sliderState.valueRange.endInclusive - sliderState.valueRange.start

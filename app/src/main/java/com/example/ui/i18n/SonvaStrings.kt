@@ -435,6 +435,10 @@ data class SonvaStrings(
   val notifEchoTrackAndMoreFmt: String get() = pro.notifEchoTrackAndMoreFmt
   val notifUnknownTrack: String get() = pro.notifUnknownTrack
   val notifUnknownArtist: String get() = pro.notifUnknownArtist
+  val externalAudioUnsupportedMsg: String get() = pro.externalAudioUnsupportedMsg
+  val externalAudioPermissionDeniedMsg: String get() = pro.externalAudioPermissionDeniedMsg
+  val externalAudioUnreadableMsg: String get() = pro.externalAudioUnreadableMsg
+  val externalAudioPlaybackFailedMsg: String get() = pro.externalAudioPlaybackFailedMsg
 }
 
 @Immutable
@@ -632,6 +636,10 @@ data class SonvaProStrings(
   val notifEchoTrackAndMoreFmt: String,
   val notifUnknownTrack: String,
   val notifUnknownArtist: String,
+  val externalAudioUnsupportedMsg: String,
+  val externalAudioPermissionDeniedMsg: String,
+  val externalAudioUnreadableMsg: String,
+  val externalAudioPlaybackFailedMsg: String,
 )
 
 val ArabicSonvaStrings = SonvaStrings(
@@ -1062,6 +1070,10 @@ val ArabicSonvaStrings = SonvaStrings(
     notifEchoTrackAndMoreFmt = "%s ومقاطع أخرى",
     notifUnknownTrack = "مقطع غير معروف",
     notifUnknownArtist = "فنان غير معروف",
+    externalAudioUnsupportedMsg = "صيغة الملف الصوتي غير مدعومة للتشغيل",
+    externalAudioPermissionDeniedMsg = "تعذّر الوصول إلى الملف الصوتي: لا توجد صلاحية قراءة",
+    externalAudioUnreadableMsg = "تعذّر فتح الملف الصوتي أو أن الملف تالف",
+    externalAudioPlaybackFailedMsg = "تعذّر تشغيل هذا الملف الصوتي",
   ),
 )
 
@@ -1493,6 +1505,10 @@ val EnglishSonvaStrings = SonvaStrings(
     notifEchoTrackAndMoreFmt = "%s & more",
     notifUnknownTrack = "Unknown Track",
     notifUnknownArtist = "Unknown Artist",
+    externalAudioUnsupportedMsg = "This audio file format is not supported",
+    externalAudioPermissionDeniedMsg = "Unable to open audio file: read permission denied",
+    externalAudioUnreadableMsg = "Could not read the audio file or the file is missing",
+    externalAudioPlaybackFailedMsg = "Unable to play this audio file",
   ),
 )
 
@@ -1925,6 +1941,10 @@ val FrenchSonvaStrings = SonvaStrings(
     notifEchoTrackAndMoreFmt = "%s et plus",
     notifUnknownTrack = "Piste inconnue",
     notifUnknownArtist = "Artiste inconnu",
+    externalAudioUnsupportedMsg = "Ce format audio n'est pas pris en charge",
+    externalAudioPermissionDeniedMsg = "Impossible d'ouvrir le fichier audio : autorisation refusée",
+    externalAudioUnreadableMsg = "Impossible de lire le fichier audio ou fichier introuvable",
+    externalAudioPlaybackFailedMsg = "Impossible de lire ce fichier audio",
   ),
 )
 
